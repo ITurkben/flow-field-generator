@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Flow Field Generator</title>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0a0a0f;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      color: #e0e0e0;
+      user-select: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: crosshair;
+    }
+
+    /* ── FPS counter ──────────────────────────────── */
+    #fps {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: rgba(255,255,255,0.3);
+      pointer-events: none;
+      transition: opacity 0.5s;
+      z-index: 100;
+    }
+    #fps.hidden { opacity: 0; }
+
+    /* ── FAB (open panel button) ──────────────────── */
+    #fab {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.08);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #e0e0e0;
+      font-size: 20px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.2s;
+      z-index: 200;
+    }
+    #fab:hover { background: rgba(255,255,255,0.15); }
+    #fab.hidden { opacity: 0; pointer-events: none; }
+
+    /* ── Panel ────────────────────────────────────── */
+    #panel {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      width: 300px;
+      max-height: calc(100vh - 40px);
+      background: rgba(12, 12, 22, 0.82);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 18px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      z-index: 200;
+      transition: opacity 0.4s, transform 0.4s;
+      box-shadow: 0 8px 40px rgba(0,0,0,0.5);
+    }
+    #panel.hidden { opacity: 0; pointer-events: none; transform: translateX(20px); }
+    #panel.auto-hidden { opacity: 0; pointer-events: none; transform: translateX(12px); }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      flex-shrink: 0;
+    }
+    .panel-title {
+      flex: 1;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.7);
+    }
+    .icon-btn {
+      background: none;
+      border: none;
+      color: rgba(255,255,255,0.4);
+      font-size: 16px;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 4px;
+      line-height: 1;
+      transition: color 0.15s;
+    }
+    .icon-btn:hover { color: rgba(255,255,255,0.8); }
+
+    /* ── Tabs ─────────────────────────────────────── */
+    .tabs {
+      display: flex;
+      padding: 8px 12px 0;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .tab {
+      flex: 1;
+      background: none;
+      border: none;
+      color: rgba(255,255,255,0.4);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 4px;
+      cursor: pointer;
+      border-radius: 8px;
+      transition: all 0.2s;
+    }
+    .tab:hover { color: rgba(255,255,255,0.7); background: rgba(255,255,255,0.05); }
+    .tab.active {
+      color: #fff;
+      background: rgba(120, 100, 240, 0.25);
+    }
+
+    /* ── Tab content ─────────────────────────────── */
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 12px 14px 16px;
+      gap: 10px;
+      flex: 1;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.15) transparent;
+    }
+    .tab-pane.active { display: flex; }
+    .tab-pane::-webkit-scrollbar { width: 4px; }
+    .tab-pane::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 2px; }
+
+    /* ── Controls ─────────────────────────────────── */
+    .ctrl-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ctrl-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: rgba(255,255,255,0.5);
+    }
+    .ctrl-val {
+      font-variant-numeric: tabular-nums;
+      color: rgba(255,255,255,0.7);
+    }
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 3px;
+      background: rgba(255,255,255,0.12);
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 13px; height: 13px;
+      background: #7c6df0;
+      border-radius: 50%;
+      cursor: pointer;
+      transition: transform 0.15s;
+    }
+    input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.25); }
+    input[type=range]::-moz-range-thumb {
+      width: 13px; height: 13px;
+      background: #7c6df0;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+    }
+    select {
+      width: 100%;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 8px;
+      color: #e0e0e0;
+      font-size: 12px;
+      padding: 6px 10px;
+      outline: none;
+      cursor: pointer;
+      -webkit-appearance: none;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='rgba(255,255,255,.4)'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+    }
+    select:focus { border-color: rgba(120,100,240,0.6); }
+
+    .color-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .color-row label { font-size: 11px; color: rgba(255,255,255,0.5); flex: 1; }
+    .color-row span { font-size: 11px; color: rgba(255,255,255,0.4); }
+    input[type=color] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 32px; height: 24px;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 6px;
+      padding: 1px;
+      background: rgba(255,255,255,0.05);
+      cursor: pointer;
+    }
+    input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+    input[type=color]::-webkit-color-swatch { border: none; border-radius: 4px; }
+
+    .divider {
+      height: 1px;
+      background: rgba(255,255,255,0.06);
+      margin: 2px 0;
+    }
+
+    /* ── Buttons ──────────────────────────────────── */
+    .btn-row { display: flex; gap: 8px; }
+    .btn {
+      flex: 1;
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: none;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn-primary {
+      background: rgba(120, 100, 240, 0.35);
+      border: 1px solid rgba(120, 100, 240, 0.4);
+      color: #d0ccff;
+    }
+    .btn-primary:hover { background: rgba(120, 100, 240, 0.5); }
+    .btn-secondary {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      color: rgba(255,255,255,0.7);
+    }
+    .btn-secondary:hover { background: rgba(255,255,255,0.12); }
+    .btn-full { width: 100%; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .shortcuts-hint {
+      font-size: 10px;
+      color: rgba(255,255,255,0.25);
+      line-height: 1.6;
+      text-align: center;
+      margin-top: 2px;
+    }
+
+    /* ── Preset grid ──────────────────────────────── */
+    .preset-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+    .preset-card {
+      position: relative;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      padding: 10px 10px 8px;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-align: center;
+    }
+    .preset-card:hover {
+      background: rgba(120,100,240,0.18);
+      border-color: rgba(120,100,240,0.4);
+      transform: translateY(-1px);
+    }
+    .preset-card.active {
+      background: rgba(120,100,240,0.28);
+      border-color: rgba(120,100,240,0.6);
+    }
+    .preset-icon { font-size: 20px; display: block; margin-bottom: 4px; }
+    .preset-name { font-size: 11px; color: rgba(255,255,255,0.75); font-weight: 500; }
+    .preset-delete {
+      position: absolute;
+      top: 4px; right: 5px;
+      background: none; border: none;
+      color: rgba(255,255,255,0.25);
+      font-size: 12px; cursor: pointer;
+      line-height: 1; padding: 2px;
+    }
+    .preset-delete:hover { color: rgba(255, 80, 80, 0.8); }
+    .section-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: rgba(255,255,255,0.3);
+      margin-top: 4px;
+    }
+
+    /* ── Export tab ───────────────────────────────── */
+    .export-section { display: flex; flex-direction: column; gap: 8px; }
+    .export-label { font-size: 11px; color: rgba(255,255,255,0.5); }
+    .res-btns { display: flex; gap: 6px; }
+    .res-btn {
+      flex: 1;
+      padding: 6px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 7px;
+      color: rgba(255,255,255,0.6);
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .res-btn:hover { background: rgba(255,255,255,0.12); color: #fff; }
+    .export-hint {
+      font-size: 10px;
+      color: rgba(255,255,255,0.25);
+      line-height: 1.5;
+      text-align: center;
+    }
+
+    /* ── Progress overlay ─────────────────────────── */
+    #progress-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.7);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 500;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.3s;
+    }
+    #progress-overlay.visible { opacity: 1; pointer-events: all; }
+    .progress-box {
+      background: rgba(15,15,25,0.95);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 16px;
+      padding: 28px 36px;
+      text-align: center;
+      min-width: 200px;
+    }
+    .progress-text { font-size: 13px; color: rgba(255,255,255,0.7); margin-bottom: 12px; }
+    .progress-bar-wrap {
+      height: 3px; background: rgba(255,255,255,0.1);
+      border-radius: 2px; overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%; background: #7c6df0;
+      border-radius: 2px; width: 0%;
+      transition: width 0.1s;
+    }
+
+    /* ── Toast ────────────────────────────────────── */
+    #toast {
+      position: fixed;
+      bottom: 40px;
+      left: 50%;
+      transform: translateX(-50%) translateY(12px);
+      background: rgba(120, 100, 240, 0.92);
+      color: #fff;
+      padding: 8px 20px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 500;
+      opacity: 0;
+      transition: all 0.25s;
+      pointer-events: none;
+      z-index: 300;
+      white-space: nowrap;
+    }
+    #toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── Recording indicator ─────────────────────── */
+    #rec-indicator {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(220, 50, 50, 0.9);
+      color: #fff;
+      padding: 5px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      display: flex; align-items: center; gap: 6px;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.3s;
+      z-index: 300;
+    }
+    #rec-indicator.visible { opacity: 1; }
+    .rec-dot {
+      width: 7px; height: 7px;
+      background: #fff; border-radius: 50%;
+      animation: blink 1s infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+    /* ── Mobile adjustments ───────────────────────── */
+    @media (max-width: 480px) {
+      #panel { width: calc(100vw - 40px); right: 20px; top: 20px; }
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+<div id="fps">60 FPS</div>
+<div id="rec-indicator"><div class="rec-dot"></div><span>REC</span></div>
+
+<!-- FAB shown when panel is closed -->
+<button id="fab" title="Open controls (H)">⊞</button>
+
+<!-- Main control panel -->
+<div id="panel">
+  <div class="panel-header">
+    <span class="panel-title">⟁ Flow Field</span>
+    <button class="icon-btn" id="btn-close" title="Hide panel (H)">✕</button>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="controls">Controls</button>
+    <button class="tab" data-tab="presets">Presets</button>
+    <button class="tab" data-tab="export">Export</button>
+  </div>
+
+  <!-- CONTROLS TAB -->
+  <div id="tab-controls" class="tab-pane active">
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>Particles</span><span class="ctrl-val" id="val-count">3000</span></div>
+      <input type="range" id="sl-count" min="100" max="15000" step="100" value="3000">
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>Speed</span><span class="ctrl-val" id="val-speed">1.5</span></div>
+      <input type="range" id="sl-speed" min="0.5" max="5" step="0.1" value="1.5">
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>Noise Scale</span><span class="ctrl-val" id="val-nscale">0.003</span></div>
+      <input type="range" id="sl-nscale" min="0.001" max="0.02" step="0.0005" value="0.003">
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>Noise Speed</span><span class="ctrl-val" id="val-nspeed">0.002</span></div>
+      <input type="range" id="sl-nspeed" min="0" max="0.01" step="0.0002" value="0.002">
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>Trail Fade</span><span class="ctrl-val" id="val-fade">0.02</span></div>
+      <input type="range" id="sl-fade" min="0.005" max="0.1" step="0.001" value="0.02">
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>Line Width</span><span class="ctrl-val" id="val-lw">1.2</span></div>
+      <input type="range" id="sl-lw" min="0.5" max="3" step="0.1" value="1.2">
+    </div>
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>Angle Multiplier</span><span class="ctrl-val" id="val-amult">3</span></div>
+      <input type="range" id="sl-amult" min="1" max="8" step="0.5" value="3">
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label"><span>Color Mode</span></div>
+      <select id="sel-mode">
+        <option value="palette">Palette</option>
+        <option value="mono">Monochrome</option>
+        <option value="gradient">Gradient</option>
+        <option value="rainbow">Rainbow</option>
+        <option value="velocity">Velocity</option>
+      </select>
+    </div>
+
+    <!-- Palette selector (visible when mode=palette) -->
+    <div class="ctrl-group" id="ctrl-palette">
+      <div class="ctrl-label"><span>Palette</span></div>
+      <select id="sel-palette">
+        <option value="ocean">Ocean Depths</option>
+        <option value="sunset">Sunset</option>
+        <option value="forest">Forest</option>
+        <option value="neon">Neon</option>
+        <option value="ink">Ink on Paper</option>
+        <option value="cyberpunk">Cyberpunk</option>
+      </select>
+    </div>
+
+    <!-- Mono color (visible when mode=mono) -->
+    <div id="ctrl-mono" class="color-row" style="display:none">
+      <label>Color</label>
+      <input type="color" id="cp-mono" value="#00d4ff">
+    </div>
+
+    <!-- Gradient colors (visible when mode=gradient) -->
+    <div id="ctrl-gradient" class="color-row" style="display:none">
+      <label>From</label>
+      <input type="color" id="cp-grad-a" value="#ff6b6b">
+      <span>→</span>
+      <input type="color" id="cp-grad-b" value="#4ecdc4">
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="btn-row">
+      <button class="btn btn-primary" id="btn-randomize">⚡ Randomize</button>
+      <button class="btn btn-secondary" id="btn-share">🔗 Share</button>
+    </div>
+    <div class="shortcuts-hint">
+      Space pause · R random · C clear · S screenshot · H hide · F fullscreen
+    </div>
+  </div>
+
+  <!-- PRESETS TAB -->
+  <div id="tab-presets" class="tab-pane">
+    <div class="section-label">Built-in Presets</div>
+    <div id="builtin-presets" class="preset-grid"></div>
+    <div class="section-label" style="margin-top:8px">Your Presets</div>
+    <div id="user-presets" class="preset-grid"></div>
+    <button class="btn btn-secondary btn-full" id="btn-save-preset" style="margin-top:4px">💾 Save Current Preset</button>
+  </div>
+
+  <!-- EXPORT TAB -->
+  <div id="tab-export" class="tab-pane">
+    <div class="export-section">
+      <button class="btn btn-primary btn-full" id="btn-screenshot">📷 Screenshot (S)</button>
+    </div>
+    <div class="export-section">
+      <div class="export-label">High-Res Export (renders offscreen)</div>
+      <div class="res-btns">
+        <button class="res-btn" data-w="1920" data-h="1080">1080p</button>
+        <button class="res-btn" data-w="3840" data-h="2160">4K</button>
+        <button class="res-btn" data-w="7680" data-h="4320">8K</button>
+      </div>
+    </div>
+    <div class="export-section">
+      <button class="btn btn-primary btn-full" id="btn-record">🎥 Record WebM (5s)</button>
+    </div>
+    <div class="export-hint">
+      High-res renders a fresh simulation at target resolution.
+      8K may take ~30 seconds.
+    </div>
+  </div>
+</div>
+
+<!-- Progress overlay -->
+<div id="progress-overlay">
+  <div class="progress-box">
+    <div class="progress-text" id="progress-text">Rendering…</div>
+    <div class="progress-bar-wrap"><div class="progress-bar" id="progress-bar"></div></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script type="module">
+// ═══════════════════════════════════════════════════════════════════════════
+// IMPORTS
+// ═══════════════════════════════════════════════════════════════════════════
+import { createNoise3D } from 'https://cdn.jsdelivr.net/npm/simplex-noise@4.0.1/dist/esm/simplex-noise.js';
+
+const noise3D = createNoise3D();
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PALETTES
+// ═══════════════════════════════════════════════════════════════════════════
+const PALETTES = {
+  ocean: {
+    bg: [4, 12, 28],
+    colors: ['#0093e9','#80d0c7','#48c6ef','#6f86d6','#00d2ff','#0083b0','#00b4db'],
+  },
+  sunset: {
+    bg: [10, 5, 20],
+    colors: ['#ff9a9e','#fad0c4','#f093fb','#f5576c','#fd746c','#ff9068','#ffb347'],
+  },
+  forest: {
+    bg: [4, 12, 4],
+    colors: ['#134e5e','#71b280','#2c7a4b','#56ab2f','#a8e6cf','#88d8b0','#3d9970'],
+  },
+  neon: {
+    bg: [4, 4, 10],
+    colors: ['#ff00ff','#00ffff','#ff00aa','#aaff00','#ff6600','#00ff88','#ff2d78'],
+  },
+  ink: {
+    bg: [245, 240, 228],
+    colors: ['#1a1209','#2a1f0e','#3a2e18','#241c0a','#1a1a1a'],
+  },
+  cyberpunk: {
+    bg: [4, 0, 18],
+    colors: ['#ff2d78','#00ffff','#ff9500','#bc13fe','#39ff14','#ff2d78','#0ff'],
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// BUILT-IN PRESETS
+// ═══════════════════════════════════════════════════════════════════════════
+const BUILT_IN_PRESETS = [
+  {
+    id: 'calm-waters', name: 'Calm Waters', icon: '🌊',
+    p: { count:2500, speed:0.7, nscale:0.0025, nspeed:0.0004, fade:0.015, lw:1.0, amult:2, mode:'palette', palette:'ocean' },
+  },
+  {
+    id: 'solar-storm', name: 'Solar Storm', icon: '☀️',
+    p: { count:5000, speed:2.5, nscale:0.006, nspeed:0.006, fade:0.04, lw:1.3, amult:5, mode:'palette', palette:'sunset' },
+  },
+  {
+    id: 'forest-mist', name: 'Forest Mist', icon: '🌿',
+    p: { count:2000, speed:0.6, nscale:0.002, nspeed:0.0008, fade:0.012, lw:1.0, amult:2, mode:'palette', palette:'forest' },
+  },
+  {
+    id: 'electric-dreams', name: 'Electric Dreams', icon: '⚡',
+    p: { count:4000, speed:2.0, nscale:0.005, nspeed:0.004, fade:0.03, lw:1.5, amult:4, mode:'palette', palette:'neon' },
+  },
+  {
+    id: 'ink-bloom', name: 'Ink Bloom', icon: '🖋️',
+    p: { count:5000, speed:0.8, nscale:0.004, nspeed:0.001, fade:0.008, lw:0.8, amult:3, mode:'palette', palette:'ink' },
+  },
+  {
+    id: 'aurora', name: 'Aurora', icon: '🌌',
+    p: { count:3000, speed:0.5, nscale:0.0022, nspeed:0.001, fade:0.01, lw:1.5, amult:2, mode:'gradient', gradA:'#00ff88', gradB:'#6600ff' },
+  },
+  {
+    id: 'sandstorm', name: 'Sandstorm', icon: '🌪️',
+    p: { count:8000, speed:3.0, nscale:0.007, nspeed:0.008, fade:0.05, lw:0.7, amult:6, mode:'gradient', gradA:'#c8a96e', gradB:'#8b4513' },
+  },
+  {
+    id: 'nebula', name: 'Nebula', icon: '✨',
+    p: { count:4000, speed:0.4, nscale:0.002, nspeed:0.0005, fade:0.008, lw:1.2, amult:3, mode:'palette', palette:'cyberpunk' },
+  },
+];
+
+// ═══════════════════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════════════════
+const cfg = {
+  count: 3000,
+  speed: 1.5,
+  nscale: 0.003,
+  nspeed: 0.002,
+  fade: 0.02,
+  lw: 1.2,
+  amult: 3,
+  mode: 'palette',
+  palette: 'ocean',
+  monoColor: '#00d4ff',
+  gradA: '#ff6b6b',
+  gradB: '#4ecdc4',
+};
+
+const state = {
+  t: 0,
+  paused: false,
+  activePreset: null,
+  recordingState: 'idle', // 'idle' | 'recording'
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CANVAS & PARTICLES
+// ═══════════════════════════════════════════════════════════════════════════
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0;
+
+const MAX = 15000;
+const px  = new Float32Array(MAX);
+const py  = new Float32Array(MAX);
+const ppx = new Float32Array(MAX);
+const ppy = new Float32Array(MAX);
+
+const isMobile = /Mobi|Android/i.test(navigator.userAgent) || window.innerWidth < 600;
+if (isMobile) cfg.count = Math.min(cfg.count, 1500);
+
+function resize() {
+  W = canvas.width  = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  const [r,g,b] = getBg();
+  ctx.fillStyle = `rgb(${r},${g},${b})`;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function initParticles() {
+  for (let i = 0; i < MAX; i++) {
+    px[i] = ppx[i] = Math.random() * W;
+    py[i] = ppy[i] = Math.random() * H;
+  }
+}
+
+function clearCanvas() {
+  const [r,g,b] = getBg();
+  ctx.fillStyle = `rgb(${r},${g},${b})`;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// COLOR HELPERS
+// ═══════════════════════════════════════════════════════════════════════════
+function getBg() {
+  if (cfg.mode === 'palette') {
+    return (PALETTES[cfg.palette] || PALETTES.ocean).bg;
+  }
+  if (cfg.mode === 'mono') return [10, 10, 15];
+  return [10, 10, 15];
+}
+
+function hexToRgb(hex) {
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+function lerpColor(a, b, t) {
+  const [r1,g1,b1] = hexToRgb(a);
+  const [r2,g2,b2] = hexToRgb(b);
+  const r = Math.round(r1 + (r2-r1)*t);
+  const g = Math.round(g1 + (g2-g1)*t);
+  const bb = Math.round(b1 + (b2-b1)*t);
+  return `rgb(${r},${g},${bb})`;
+}
+
+function getColor(i, angle, nx, ny) {
+  switch (cfg.mode) {
+    case 'mono':
+      return cfg.monoColor;
+
+    case 'gradient':
+      return lerpColor(cfg.gradA, cfg.gradB, ny);
+
+    case 'rainbow': {
+      // Quantize to 36 buckets for batching
+      const hue = Math.floor(((nx + ny * 0.5) * 360) % 360 / 10) * 10;
+      return `hsl(${(hue + 360) % 360},80%,62%)`;
+    }
+
+    case 'velocity': {
+      // Map angle to hue, quantize to 36 buckets
+      const hue = Math.floor(((angle / (Math.PI * 2) + 0.5) * 360) % 360 / 10) * 10;
+      return `hsl(${(hue + 360) % 360},85%,60%)`;
+    }
+
+    case 'palette':
+    default: {
+      const pal = PALETTES[cfg.palette] || PALETTES.ocean;
+      const c = pal.colors;
+      return c[i % c.length];
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CURSOR INTERACTION
+// ═══════════════════════════════════════════════════════════════════════════
+const cursor = { x: -9999, y: -9999, active: false, mode: 'repel', radius: 100 };
+
+// ═══════════════════════════════════════════════════════════════════════════
+// RENDER LOOP
+// ═══════════════════════════════════════════════════════════════════════════
+function render() {
+  // Fade background
+  const [r,g,b] = getBg();
+  ctx.fillStyle = `rgba(${r},${g},${b},${cfg.fade})`;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.lineWidth = cfg.lw;
+  ctx.lineCap = 'round';
+
+  const count = Math.min(cfg.count, MAX);
+  const rr2 = cursor.radius * cursor.radius;
+
+  // Collect into color batches for efficient drawing
+  const batches = new Map();
+
+  for (let i = 0; i < count; i++) {
+    const nx = px[i] * cfg.nscale;
+    const ny = py[i] * cfg.nscale;
+    const angle = noise3D(nx, ny, state.t) * Math.PI * 2 * cfg.amult;
+
+    ppx[i] = px[i];
+    ppy[i] = py[i];
+
+    px[i] += Math.cos(angle) * cfg.speed;
+    py[i] += Math.sin(angle) * cfg.speed;
+
+    // Cursor interaction
+    if (cursor.active) {
+      const dx = px[i] - cursor.x;
+      const dy = py[i] - cursor.y;
+      const d2 = dx*dx + dy*dy;
+      if (d2 < rr2 && d2 > 0.01) {
+        const d = Math.sqrt(d2);
+        const force = (1 - d / cursor.radius) * 3.5;
+        const sign = cursor.mode === 'repel' ? 1 : -1;
+        px[i] += sign * (dx / d) * force;
+        py[i] += sign * (dy / d) * force;
+      }
+    }
+
+    // Respawn out-of-bounds
+    if (px[i] < -8 || px[i] > W+8 || py[i] < -8 || py[i] > H+8) {
+      px[i] = ppx[i] = Math.random() * W;
+      py[i] = ppy[i] = Math.random() * H;
+      continue;
+    }
+
+    const color = getColor(i, angle, px[i]/W, py[i]/H);
+
+    if (!batches.has(color)) batches.set(color, []);
+    const b = batches.get(color);
+    b.push(ppx[i], ppy[i], px[i], py[i]);
+  }
+
+  // Draw all batches
+  for (const [color, coords] of batches) {
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    for (let j = 0; j < coords.length; j += 4) {
+      ctx.moveTo(coords[j],   coords[j+1]);
+      ctx.lineTo(coords[j+2], coords[j+3]);
+    }
+    ctx.stroke();
+  }
+
+  state.t += cfg.nspeed;
+}
+
+// ─── FPS tracking ────────────────────────────────
+const fpsEl = document.getElementById('fps');
+let fpsCount = 0, fpsLast = performance.now(), fpsVal = 60;
+
+function loop(ts) {
+  if (!state.paused) render();
+
+  fpsCount++;
+  if (ts - fpsLast >= 500) {
+    fpsVal = Math.round(fpsCount / ((ts - fpsLast) / 1000));
+    fpsCount = 0;
+    fpsLast = ts;
+    fpsEl.textContent = `${fpsVal} FPS`;
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// URL PARAMS
+// ═══════════════════════════════════════════════════════════════════════════
+const PARAM_KEYS = ['count','speed','nscale','nspeed','fade','lw','amult','mode','palette','monoColor','gradA','gradB'];
+
+function encodeUrl() {
+  const p = new URLSearchParams();
+  PARAM_KEYS.forEach(k => p.set(k, cfg[k]));
+  const url = location.origin + location.pathname + '?' + p.toString();
+  navigator.clipboard.writeText(url).then(() => showToast('URL copied to clipboard!'));
+  history.replaceState(null, '', '?' + p.toString());
+}
+
+function decodeUrl() {
+  const p = new URLSearchParams(location.search);
+  let any = false;
+  PARAM_KEYS.forEach(k => {
+    if (p.has(k)) {
+      const v = p.get(k);
+      cfg[k] = ['count','speed','nscale','nspeed','fade','lw','amult'].includes(k) ? parseFloat(v) : v;
+      any = true;
+    }
+  });
+  return any;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PRESETS MANAGEMENT
+// ═══════════════════════════════════════════════════════════════════════════
+function applyPreset(p) {
+  Object.assign(cfg, p);
+  updateUI();
+  clearCanvas();
+  initParticles();
+}
+
+function getUserPresets() {
+  try { return JSON.parse(localStorage.getItem('ff_presets') || '[]'); }
+  catch { return []; }
+}
+
+function saveUserPreset(name) {
+  const presets = getUserPresets();
+  const id = 'u_' + Date.now();
+  presets.push({ id, name, icon: '⭐', p: { ...cfg } });
+  localStorage.setItem('ff_presets', JSON.stringify(presets));
+  renderUserPresets();
+  showToast(`Preset "${name}" saved!`);
+}
+
+function deleteUserPreset(id) {
+  const presets = getUserPresets().filter(p => p.id !== id);
+  localStorage.setItem('ff_presets', JSON.stringify(presets));
+  renderUserPresets();
+}
+
+function renderBuiltinPresets() {
+  const container = document.getElementById('builtin-presets');
+  container.innerHTML = '';
+  BUILT_IN_PRESETS.forEach(preset => {
+    const card = document.createElement('div');
+    card.className = 'preset-card';
+    card.dataset.id = preset.id;
+    card.innerHTML = `<span class="preset-icon">${preset.icon}</span><span class="preset-name">${preset.name}</span>`;
+    card.addEventListener('click', () => {
+      applyPreset(preset.p);
+      state.activePreset = preset.id;
+      document.querySelectorAll('.preset-card').forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+    });
+    container.appendChild(card);
+  });
+}
+
+function renderUserPresets() {
+  const container = document.getElementById('user-presets');
+  container.innerHTML = '';
+  const presets = getUserPresets();
+  if (presets.length === 0) {
+    container.innerHTML = '<div style="font-size:11px;color:rgba(255,255,255,0.3);grid-column:span 2;text-align:center;padding:8px 0">No saved presets yet</div>';
+    return;
+  }
+  presets.forEach(preset => {
+    const card = document.createElement('div');
+    card.className = 'preset-card';
+    card.innerHTML = `
+      <span class="preset-icon">${preset.icon || '⭐'}</span>
+      <span class="preset-name">${preset.name}</span>
+      <button class="preset-delete" title="Delete">✕</button>
+    `;
+    card.querySelector('.preset-delete').addEventListener('click', e => {
+      e.stopPropagation();
+      deleteUserPreset(preset.id);
+    });
+    card.addEventListener('click', () => {
+      applyPreset(preset.p);
+      document.querySelectorAll('.preset-card').forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+    });
+    container.appendChild(card);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// RANDOMIZE (aesthetic ranges)
+// ═══════════════════════════════════════════════════════════════════════════
+function randomize() {
+  cfg.count   = Math.round((Math.random() * 4000 + 600) / 100) * 100;
+  cfg.speed   = Math.round((Math.random() * 2.0 + 0.5) * 10) / 10;
+  cfg.nscale  = Math.round((Math.random() * 0.006 + 0.001) * 10000) / 10000;
+  cfg.nspeed  = Math.round((Math.random() * 0.005) * 10000) / 10000;
+  cfg.fade    = Math.round((Math.random() * 0.05 + 0.008) * 1000) / 1000;
+  cfg.lw      = Math.round((Math.random() * 1.5 + 0.5) * 10) / 10;
+  cfg.amult   = Math.round(Math.random() * 5 + 1.5);
+  cfg.mode    = 'palette';
+  const pals  = Object.keys(PALETTES);
+  cfg.palette = pals[Math.floor(Math.random() * pals.length)];
+  updateUI();
+  clearCanvas();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SCREENSHOT
+// ═══════════════════════════════════════════════════════════════════════════
+function screenshot() {
+  canvas.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `flow-field-${Date.now()}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Screenshot saved!');
+  }, 'image/png');
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// HIGH-RES EXPORT
+// ═══════════════════════════════════════════════════════════════════════════
+async function exportHighRes(targetW, targetH) {
+  const frames = Math.min(400, Math.ceil(6000 / (cfg.count / 1000 + 1)));
+  const scaleX = targetW / W;
+  const scaleY = targetH / H;
+
+  const hCanvas = document.createElement('canvas');
+  hCanvas.width = targetW;
+  hCanvas.height = targetH;
+  const hCtx = hCanvas.getContext('2d');
+
+  const [bgR,bgG,bgB] = getBg();
+  hCtx.fillStyle = `rgb(${bgR},${bgG},${bgB})`;
+  hCtx.fillRect(0, 0, targetW, targetH);
+
+  // Fresh particles for export canvas
+  const hpx  = new Float32Array(MAX);
+  const hpy  = new Float32Array(MAX);
+  const hppx = new Float32Array(MAX);
+  const hppy = new Float32Array(MAX);
+
+  for (let i = 0; i < MAX; i++) {
+    hpx[i] = hppx[i] = Math.random() * targetW;
+    hpy[i] = hppy[i] = Math.random() * targetH;
+  }
+
+  const noiseScaleScaled = cfg.nscale / scaleX;
+  const speedScaled = { x: cfg.speed * scaleX, y: cfg.speed * scaleY };
+  let ht = state.t;
+
+  showProgress(true, 'Rendering high-res…', 0);
+
+  for (let f = 0; f < frames; f++) {
+    hCtx.fillStyle = `rgba(${bgR},${bgG},${bgB},${cfg.fade})`;
+    hCtx.fillRect(0, 0, targetW, targetH);
+
+    hCtx.lineWidth = cfg.lw * scaleX;
+    hCtx.lineCap = 'round';
+
+    const count = Math.min(cfg.count, MAX);
+    const batches = new Map();
+
+    for (let i = 0; i < count; i++) {
+      const nx = hpx[i] * noiseScaleScaled;
+      const ny = hpy[i] * noiseScaleScaled;
+      const angle = noise3D(nx, ny, ht) * Math.PI * 2 * cfg.amult;
+
+      hppx[i] = hpx[i];
+      hppy[i] = hpy[i];
+      hpx[i] += Math.cos(angle) * speedScaled.x;
+      hpy[i] += Math.sin(angle) * speedScaled.y;
+
+      if (hpx[i]<-10||hpx[i]>targetW+10||hpy[i]<-10||hpy[i]>targetH+10) {
+        hpx[i] = hppx[i] = Math.random() * targetW;
+        hpy[i] = hppy[i] = Math.random() * targetH;
+        continue;
+      }
+
+      const color = getColor(i, angle, hpx[i]/targetW, hpy[i]/targetH);
+      if (!batches.has(color)) batches.set(color, []);
+      const b = batches.get(color);
+      b.push(hppx[i], hppy[i], hpx[i], hpy[i]);
+    }
+
+    for (const [color, coords] of batches) {
+      hCtx.beginPath();
+      hCtx.strokeStyle = color;
+      for (let j = 0; j < coords.length; j += 4) {
+        hCtx.moveTo(coords[j], coords[j+1]);
+        hCtx.lineTo(coords[j+2], coords[j+3]);
+      }
+      hCtx.stroke();
+    }
+
+    ht += cfg.nspeed;
+
+    // Yield to UI every 30 frames
+    if (f % 30 === 29) {
+      updateProgress((f+1) / frames);
+      await new Promise(r => setTimeout(r, 0));
+    }
+  }
+
+  showProgress(false);
+
+  hCanvas.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `flow-field-${targetW}x${targetH}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`${targetW}×${targetH} export saved!`);
+  }, 'image/png');
+}
+
+function showProgress(visible, text='', pct=0) {
+  const el = document.getElementById('progress-overlay');
+  el.classList.toggle('visible', visible);
+  if (text) document.getElementById('progress-text').textContent = text;
+  document.getElementById('progress-bar').style.width = (pct * 100) + '%';
+}
+
+function updateProgress(pct) {
+  document.getElementById('progress-bar').style.width = (pct * 100) + '%';
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// WEBM RECORDING
+// ═══════════════════════════════════════════════════════════════════════════
+let mediaRecorder = null;
+let recordingChunks = [];
+const recBtn = document.getElementById('btn-record');
+const recIndicator = document.getElementById('rec-indicator');
+
+function startRecording() {
+  if (state.recordingState !== 'idle') return;
+
+  const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+    ? 'video/webm;codecs=vp9'
+    : 'video/webm';
+
+  const stream = canvas.captureStream(30);
+  mediaRecorder = new MediaRecorder(stream, { mimeType });
+  recordingChunks = [];
+
+  mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordingChunks.push(e.data); };
+  mediaRecorder.onstop = () => {
+    const blob = new Blob(recordingChunks, { type: 'video/webm' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `flow-field-${Date.now()}.webm`;
+    a.click();
+    URL.revokeObjectURL(url);
+    state.recordingState = 'idle';
+    recBtn.textContent = '🎥 Record WebM (5s)';
+    recBtn.disabled = false;
+    recIndicator.classList.remove('visible');
+    showToast('Recording saved!');
+  };
+
+  mediaRecorder.start();
+  state.recordingState = 'recording';
+  recBtn.textContent = '⏹ Stop Recording';
+  recBtn.disabled = false;
+  recIndicator.classList.add('visible');
+
+  // Auto-stop after 5s
+  setTimeout(() => {
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+      mediaRecorder.stop();
+    }
+  }, 5000);
+}
+
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    mediaRecorder.stop();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TOAST
+// ═══════════════════════════════════════════════════════════════════════════
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('visible'), 2200);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// UI BINDING
+// ═══════════════════════════════════════════════════════════════════════════
+function bindSlider(id, valId, key, fmt) {
+  const sl = document.getElementById(id);
+  const vl = document.getElementById(valId);
+  sl.addEventListener('input', () => {
+    cfg[key] = parseFloat(sl.value);
+    vl.textContent = fmt ? fmt(cfg[key]) : cfg[key];
+  });
+}
+
+function updateUI() {
+  const setSlider = (id, valId, key, fmt) => {
+    const sl = document.getElementById(id);
+    const vl = document.getElementById(valId);
+    sl.value = cfg[key];
+    vl.textContent = fmt ? fmt(cfg[key]) : cfg[key];
+  };
+
+  setSlider('sl-count',  'val-count',  'count',  v => Math.round(v));
+  setSlider('sl-speed',  'val-speed',  'speed',  v => v.toFixed(1));
+  setSlider('sl-nscale', 'val-nscale', 'nscale', v => v.toFixed(4));
+  setSlider('sl-nspeed', 'val-nspeed', 'nspeed', v => v.toFixed(4));
+  setSlider('sl-fade',   'val-fade',   'fade',   v => v.toFixed(3));
+  setSlider('sl-lw',     'val-lw',     'lw',     v => v.toFixed(1));
+  setSlider('sl-amult',  'val-amult',  'amult',  v => v.toFixed(1));
+
+  document.getElementById('sel-mode').value = cfg.mode;
+  document.getElementById('sel-palette').value = cfg.palette;
+  document.getElementById('cp-mono').value = cfg.monoColor;
+  document.getElementById('cp-grad-a').value = cfg.gradA;
+  document.getElementById('cp-grad-b').value = cfg.gradB;
+
+  updateColorModeUI();
+}
+
+function updateColorModeUI() {
+  const mode = cfg.mode;
+  document.getElementById('ctrl-palette').style.display  = mode === 'palette'  ? '' : 'none';
+  document.getElementById('ctrl-mono').style.display     = mode === 'mono'     ? '' : 'none';
+  document.getElementById('ctrl-gradient').style.display = mode === 'gradient' ? '' : 'none';
+}
+
+function bindControls() {
+  // Sliders
+  const sl = (id, vid, key, fmt) => {
+    bindSlider(id, vid, key, fmt);
+  };
+  sl('sl-count',  'val-count',  'count',  v => Math.round(v));
+  sl('sl-speed',  'val-speed',  'speed',  v => v.toFixed(1));
+  sl('sl-nscale', 'val-nscale', 'nscale', v => v.toFixed(4));
+  sl('sl-nspeed', 'val-nspeed', 'nspeed', v => v.toFixed(4));
+  sl('sl-fade',   'val-fade',   'fade',   v => v.toFixed(3));
+  sl('sl-lw',     'val-lw',     'lw',     v => v.toFixed(1));
+  sl('sl-amult',  'val-amult',  'amult',  v => v.toFixed(1));
+
+  // Color mode selector
+  document.getElementById('sel-mode').addEventListener('change', e => {
+    cfg.mode = e.target.value;
+    updateColorModeUI();
+    clearCanvas();
+  });
+  document.getElementById('sel-palette').addEventListener('change', e => {
+    cfg.palette = e.target.value;
+    clearCanvas();
+  });
+  document.getElementById('cp-mono').addEventListener('input', e => { cfg.monoColor = e.target.value; });
+  document.getElementById('cp-grad-a').addEventListener('input', e => { cfg.gradA = e.target.value; });
+  document.getElementById('cp-grad-b').addEventListener('input', e => { cfg.gradB = e.target.value; });
+
+  // Tabs
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+    });
+  });
+
+  // Panel toggle
+  const panel = document.getElementById('panel');
+  const fab   = document.getElementById('fab');
+  document.getElementById('btn-close').addEventListener('click', () => {
+    panel.classList.add('hidden');
+    fab.classList.remove('hidden');
+  });
+  fab.addEventListener('click', () => {
+    panel.classList.remove('hidden');
+    panel.classList.remove('auto-hidden');
+    fab.classList.add('hidden');
+    resetHideTimer();
+  });
+
+  // Buttons
+  document.getElementById('btn-randomize').addEventListener('click', randomize);
+  document.getElementById('btn-share').addEventListener('click', encodeUrl);
+  document.getElementById('btn-screenshot').addEventListener('click', screenshot);
+  document.getElementById('btn-record').addEventListener('click', () => {
+    if (state.recordingState === 'idle') startRecording();
+    else stopRecording();
+  });
+  document.getElementById('btn-save-preset').addEventListener('click', () => {
+    const name = prompt('Preset name:', 'My Preset');
+    if (name && name.trim()) saveUserPreset(name.trim());
+  });
+
+  // High-res export buttons
+  document.querySelectorAll('.res-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const w = parseInt(btn.dataset.w);
+      const h = parseInt(btn.dataset.h);
+      exportHighRes(w, h);
+    });
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// AUTO-HIDE UI
+// ═══════════════════════════════════════════════════════════════════════════
+let hideTimer;
+const panel = document.getElementById('panel');
+const fab   = document.getElementById('fab');
+
+function resetHideTimer() {
+  clearTimeout(hideTimer);
+  if (!panel.classList.contains('hidden')) {
+    panel.classList.remove('auto-hidden');
+    hideTimer = setTimeout(() => {
+      if (!panel.matches(':hover')) {
+        panel.classList.add('auto-hidden');
+      }
+    }, 5000);
+  }
+}
+
+canvas.addEventListener('mousemove', resetHideTimer);
+canvas.addEventListener('touchstart', resetHideTimer, { passive: true });
+panel.addEventListener('mouseenter', () => clearTimeout(hideTimer));
+panel.addEventListener('mouseleave', resetHideTimer);
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MOUSE & TOUCH INTERACTIONS
+// ═══════════════════════════════════════════════════════════════════════════
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+canvas.addEventListener('mousedown', e => {
+  cursor.active = true;
+  cursor.mode   = e.button === 2 ? 'attract' : 'repel';
+  cursor.x = e.clientX;
+  cursor.y = e.clientY;
+});
+canvas.addEventListener('mousemove', e => {
+  cursor.x = e.clientX;
+  cursor.y = e.clientY;
+});
+canvas.addEventListener('mouseup',   () => { cursor.active = false; });
+canvas.addEventListener('mouseleave',() => { cursor.active = false; });
+
+// Touch
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  cursor.active = true;
+  cursor.mode   = 'repel';
+  cursor.x = t.clientX;
+  cursor.y = t.clientY;
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  cursor.x = t.clientX;
+  cursor.y = t.clientY;
+}, { passive: false });
+canvas.addEventListener('touchend',   () => { cursor.active = false; });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// KEYBOARD SHORTCUTS
+// ═══════════════════════════════════════════════════════════════════════════
+document.addEventListener('keydown', e => {
+  // Ignore when typing in an input
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+
+  switch (e.code) {
+    case 'Space':
+      e.preventDefault();
+      state.paused = !state.paused;
+      showToast(state.paused ? 'Paused' : 'Resumed');
+      break;
+
+    case 'KeyR':
+      randomize();
+      showToast('Randomized!');
+      break;
+
+    case 'KeyC':
+      clearCanvas();
+      initParticles();
+      showToast('Canvas cleared');
+      break;
+
+    case 'KeyS':
+      screenshot();
+      break;
+
+    case 'KeyH': {
+      const isHidden = panel.classList.contains('hidden') || panel.classList.contains('auto-hidden');
+      if (isHidden) {
+        panel.classList.remove('hidden', 'auto-hidden');
+        fab.classList.add('hidden');
+        resetHideTimer();
+      } else {
+        panel.classList.add('hidden');
+        fab.classList.remove('hidden');
+      }
+      fpsEl.classList.toggle('hidden', !isHidden ? true : false);
+      break;
+    }
+
+    case 'KeyF':
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+      break;
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// RESIZE
+// ═══════════════════════════════════════════════════════════════════════════
+window.addEventListener('resize', () => {
+  resize();
+  initParticles();
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════════════════
+function init() {
+  // Decode URL params (if any)
+  const hadUrlParams = decodeUrl();
+
+  resize();
+  initParticles();
+  bindControls();
+  updateUI();
+  renderBuiltinPresets();
+  renderUserPresets();
+
+  // Apply default preset if no URL params
+  if (!hadUrlParams) {
+    const defaultPreset = BUILT_IN_PRESETS.find(p => p.id === 'calm-waters');
+    if (defaultPreset) applyPreset(defaultPreset.p);
+  }
+
+  // Start the loop
+  resetHideTimer();
+  requestAnimationFrame(loop);
+}
+
+init();
+</script>
+</body>
+</html>
