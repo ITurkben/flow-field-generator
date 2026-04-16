@@ -2,7 +2,7 @@
 
 > An interactive generative art tool driven by Simplex noise — runs entirely in the browser, zero dependencies, no build step.
 
-**[▶ Live Demo on GitHub Pages](https://karaman7090.github.io/flow-field-generator/)**
+**[▶ Live Demo on GitHub Pages](https://iturkben.github.io/flow-field-generator/)**
 
 ---
 
